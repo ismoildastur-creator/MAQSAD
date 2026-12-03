@@ -293,6 +293,16 @@ function scheduleSync() {
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => syncAll(true), 1100);
 }
+async function updateAdminEntry() {
+  const entry = document.getElementById('admin-entry');
+  if (!entry) return;
+  entry.hidden = true;
+  if (!activeUser || !supabase) return;
+  try {
+    const { data, error } = await supabase.rpc('is_maqsad_admin');
+    entry.hidden = !!error || data !== true;
+  } catch (_) { entry.hidden = true; }
+}
 function init() {
   renderAccount();
   if (!CONFIG.url || !CONFIG.publishableKey) {
@@ -310,6 +320,7 @@ function init() {
   supabase.auth.onAuthStateChange((_event, session) => {
     activeUser = session?.user || null;
     renderAccount();
+    updateAdminEntry();
     if (activeUser) setTimeout(() => syncAll(false), 0);
     else status('Mehmon rejimidasiz. Istasangiz email bilan hisob oching.', 'info');
   });
@@ -317,14 +328,25 @@ function init() {
     if (error) return status(explainError(error), 'error');
     activeUser = data.session?.user || null;
     renderAccount();
+    updateAdminEntry();
     if (activeUser) syncAll(false);
     else status('Mehmon bo‘lib foydalanishingiz mumkin. Hisob ochish ixtiyoriy.', 'info');
   });
   window.addEventListener('maqsad:data-changed', scheduleSync);
 }
+async function askAI(messages) {
+  if (!supabase || !activeUser) throw new Error('AI ustozdan foydalanish uchun avval Profil bo‘limida hisobga kiring.');
+  const { data, error } = await supabase.functions.invoke('maqsad-ai', { body: { messages } });
+  if (error) {
+    const detail = error.context?.json?.error || error.message;
+    throw new Error(detail || 'AI xizmati bilan bog‘lanib bo‘lmadi.');
+  }
+  if (!data?.reply) throw new Error('AI javobi bo‘sh qaytdi.');
+  return data.reply;
+}
 window.maqsadCloud = {
   signUp, signIn, signOut, getUser: () => activeUser,
-  syncNow: () => syncAll(true)
+  syncNow: () => syncAll(true), askAI
 };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
 else init();
